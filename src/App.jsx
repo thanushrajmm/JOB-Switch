@@ -962,6 +962,15 @@ export default function App() {
   const [modalAddJobOpen, setModalAddJobOpen] = useState(false);
   const [modalAddPortalOpen, setModalAddPortalOpen] = useState(false);
   const [modalAddSubtopicSectionId, setModalAddSubtopicSectionId] = useState(null);
+  const [modalAddApplicationOpen, setModalAddApplicationOpen] = useState(false);
+  const [newAppCompany, setNewAppCompany] = useState('');
+  const [newAppRole, setNewAppRole] = useState('Software Engineer');
+  const [newAppStage, setNewAppStage] = useState('Applied');
+  const [newAppDateApplied, setNewAppDateApplied] = useState(() => getTodayDateString());
+  const [newAppReferral, setNewAppReferral] = useState('');
+  const [newAppUrl, setNewAppUrl] = useState('');
+  const [newAppNotes, setNewAppNotes] = useState('');
+  const [expandedAppHistoryIds, setExpandedAppHistoryIds] = useState({});
   const [modalStageTransitionApp, setModalStageTransitionApp] = useState(null);
   const [stageTransitionDate, setStageTransitionDate] = useState(() => getTodayDateString());
   const [stageTransitionTarget, setStageTransitionTarget] = useState('Tech Round');
@@ -1039,6 +1048,19 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('omniswitch_react_daylogs_v1', JSON.stringify(dayLogs));
   }, [dayLogs]);
+
+  useEffect(() => {
+    localStorage.setItem('omniswitch_react_apps_v1', JSON.stringify(applications));
+  }, [applications]);
+
+  useEffect(() => {
+    localStorage.setItem('omniswitch_react_discovered_jobs_v1', JSON.stringify(discoveredJobs));
+  }, [discoveredJobs]);
+
+  useEffect(() => {
+    localStorage.setItem('omniswitch_react_portals_v1', JSON.stringify(hiringPortals));
+  }, [hiringPortals]);
+
   // Robust Standalone Window PDF Printing that never gets blocked by containers
   const handlePrintResume = () => {
     const printContent = document.getElementById('resume-printable-document');
@@ -3734,6 +3756,47 @@ export default function App() {
 
   const handleDeleteApplication = (appId) => {
     setApplications(applications.filter(a => a.id !== appId));
+    showToast('Application removed');
+  };
+
+  const handleCreateDirectApplication = () => {
+    if (!newAppCompany.trim()) {
+      showToast('Please enter a company name');
+      return;
+    }
+    const appliedDate = newAppDateApplied || getTodayDateString();
+    const initialStage = newAppStage || 'Applied';
+    const noteText = newAppNotes.trim();
+
+    const newApp = {
+      id: 'app-' + Date.now(),
+      company: newAppCompany.trim(),
+      role: newAppRole.trim() || 'Software Engineer',
+      stage: initialStage,
+      dateApplied: appliedDate,
+      referral: newAppReferral.trim(),
+      url: newAppUrl.trim(),
+      notes: noteText,
+      history: [
+        {
+          stage: initialStage,
+          date: appliedDate,
+          note: noteText || `Initial status logged (${initialStage})`
+        }
+      ]
+    };
+
+    setApplications([newApp, ...applications]);
+    setNewAppCompany('');
+    setNewAppRole('Software Engineer');
+    setNewAppStage('Applied');
+    setNewAppDateApplied(getTodayDateString());
+    setNewAppReferral('');
+    setNewAppUrl('');
+    setNewAppNotes('');
+    setModalAddApplicationOpen(false);
+    playChime();
+    showToast(`Saved ${newApp.company} (${initialStage}) on ${formatPrettyDate(appliedDate)}`);
   };
 
   const handleDeleteDiscoveredJob = (jobId) => {
@@ -4525,11 +4588,21 @@ export default function App() {
                         </div>
 
                         <div className="space-y-1 my-1">
-                          {appEvents.slice(0, 2).map((evt, idx) => (
-                            <div key={idx} className="px-1.5 py-0.5 rounded text-[9px] font-mono truncate border bg-purple-500/10 text-purple-500">
-                              {evt.company}
+                          {appEvents.slice(0, 2).map((evt, idx) => {
+                            const stageMeta = KANBAN_STAGES.find(s => s.id === evt.stage) || { icon: '📨', color: 'bg-purple-500/10 text-purple-500 border-purple-500/20' };
+                            return (
+                              <div key={idx} className={`px-1.5 py-0.5 rounded text-[9px] font-mono truncate border flex items-center gap-1 ${stageMeta.color}`}>
+                                <span>{stageMeta.icon}</span>
+                                <span className="font-bold truncate">{evt.company}</span>
+                                <span className="opacity-75 truncate">({evt.stage})</span>
+                              </div>
+                            );
+                          })}
+                          {appEvents.length > 2 && (
+                            <div className="text-[9px] font-mono text-purple-500 px-1">
+                              +{appEvents.length - 2} more app events
                             </div>
-                          ))}
+                          )}
                           {completedTasksCount > 0 && (
                             <div className="text-[9px] font-mono text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-1 py-0.5 rounded truncate">
                               ✓ {completedTasksCount} task{completedTasksCount > 1 ? 's' : ''}
@@ -4543,22 +4616,188 @@ export default function App() {
                 })()}
               </div>
             </div>
+
+            {/* Detailed Selected Day Inspector Panel (Synced with Applications & Study Logs) */}
+            <div className="bg-white dark:bg-[#121824] p-6 rounded-2xl border border-stone-200 dark:border-stone-800/80 shadow-sm space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between pb-3 border-b border-stone-100 dark:border-stone-800 gap-3">
+                <div>
+                  <span className="text-xs font-mono text-stone-400 uppercase">Selected Day Activity &amp; Pipeline Log</span>
+                  <h3 className="text-base font-bold text-stone-900 dark:text-stone-100 flex items-center gap-2 mt-0.5">
+                    <span>{formatPrettyDate(selectedCalendarDate)}</span>
+                    <span className={`text-xs font-mono px-2 py-0.5 rounded ${
+                      hasDayActivity(selectedCalendarDate)
+                        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                        : 'bg-stone-100 dark:bg-stone-800 text-stone-500'
+                    }`}>
+                      {hasDayActivity(selectedCalendarDate) ? '✅ Active Day' : '❌ No Activity Logged'}
+                    </span>
+                  </h3>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => {
+                      setNewAppDateApplied(selectedCalendarDate);
+                      setNewAppCompany('');
+                      setNewAppRole('Software Engineer');
+                      setNewAppStage('Applied');
+                      setNewAppReferral('');
+                      setNewAppUrl('');
+                      setNewAppNotes('');
+                      setModalAddApplicationOpen(true);
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-xs font-semibold flex items-center gap-1.5 transition"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Log Application on This Date</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setWorkingDate(selectedCalendarDate);
+                      setActiveTab('queue');
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-stone-200 dark:border-stone-700 bg-stone-50 dark:bg-stone-800 text-stone-800 dark:text-stone-200 text-xs font-medium flex items-center gap-1.5 hover:bg-stone-100"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Open in Day Plan</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                {/* 1. Applications & Stage Transitions on Selected Date */}
+                <div className="p-3.5 bg-stone-50/70 dark:bg-stone-900/40 rounded-xl border border-stone-200 dark:border-stone-800 space-y-2">
+                  <div className="flex items-center justify-between font-bold text-stone-800 dark:text-stone-200 border-b border-stone-200 dark:border-stone-800 pb-1.5">
+                    <span>Applications &amp; Stage Moves ({inspectDayData.appEvents.length})</span>
+                  </div>
+                  <div className="space-y-2 max-h-56 overflow-y-auto">
+                    {inspectDayData.appEvents.length === 0 ? (
+                      <span className="text-stone-400 italic block py-2">No applications or stage updates logged on {formatPrettyDate(selectedCalendarDate)}.</span>
+                    ) : (
+                      inspectDayData.appEvents.map((evt, idx) => {
+                        const meta = KANBAN_STAGES.find(s => s.id === evt.stage) || { icon: '📨', color: 'bg-blue-500/10 text-blue-500 border-blue-500/20' };
+                        return (
+                          <div key={idx} className="p-2.5 bg-white dark:bg-[#121824] rounded-xl border border-stone-200 dark:border-stone-800 space-y-1">
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="font-bold text-xs text-stone-900 dark:text-stone-100">{evt.company}</span>
+                              <span className={`px-1.5 py-0.5 rounded text-[9px] font-mono border shrink-0 ${meta.color}`}>
+                                {meta.icon} {evt.stage}
+                              </span>
+                            </div>
+                            <p className="text-[11px] text-stone-600 dark:text-stone-400">{evt.role}</p>
+                            <span className="text-[10px] font-mono text-stone-400 block">
+                              {evt.isInitial ? 'Applied on this date' : 'Stage transitioned on this date'}
+                            </span>
+                            {evt.note && (
+                              <p className="text-[10px] font-mono text-purple-600 dark:text-purple-300 bg-purple-500/10 p-1.5 rounded">
+                                {evt.note}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                {/* 2. Tasks & Goals on Selected Date */}
+                <div className="p-3.5 bg-stone-50/70 dark:bg-stone-900/40 rounded-xl border border-stone-200 dark:border-stone-800 space-y-2">
+                  <div className="flex items-center justify-between font-bold text-stone-800 dark:text-stone-200 border-b border-stone-200 dark:border-stone-800 pb-1.5">
+                    <span>Tasks &amp; Goals ({inspectDayData.plan.filter(p => p.completed).length}/{inspectDayData.plan.length})</span>
+                  </div>
+                  <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                    {inspectDayData.plan.length === 0 ? (
+                      <span className="text-stone-400 italic block py-2">No tasks logged for this date.</span>
+                    ) : (
+                      inspectDayData.plan.map(task => (
+                        <div
+                          key={task.id}
+                          onClick={() => handleTogglePlanTask(task.id, selectedCalendarDate)}
+                          className="flex items-center space-x-2 p-2 bg-white dark:bg-[#121824] rounded-lg border border-stone-200 dark:border-stone-800 cursor-pointer select-none"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={task.completed}
+                            onChange={() => {}}
+                            className="w-3.5 h-3.5 rounded text-emerald-600 focus:ring-0"
+                          />
+                          <span className={`truncate text-[11px] ${task.completed ? 'line-through text-stone-400' : 'text-stone-700 dark:text-stone-300 font-medium'}`}>
+                            {task.title}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+
+                {/* 3. Studied Subtopics on Selected Date */}
+                <div className="p-3.5 bg-stone-50/70 dark:bg-stone-900/40 rounded-xl border border-stone-200 dark:border-stone-800 space-y-2">
+                  <div className="flex items-center justify-between font-bold text-stone-800 dark:text-stone-200 border-b border-stone-200 dark:border-stone-800 pb-1.5">
+                    <span>Subtopics Studied ({inspectDayData.topics.length})</span>
+                  </div>
+                  <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                    {inspectDayData.topics.length === 0 ? (
+                      <span className="text-stone-400 italic block py-2">No subtopics completed on this date.</span>
+                    ) : (
+                      inspectDayData.topics.map(tId => (
+                        <div key={tId} className="p-2 bg-white dark:bg-[#121824] rounded-lg border border-stone-200 dark:border-stone-800 flex items-center justify-between">
+                          <span className="truncate text-[11px] text-stone-700 dark:text-stone-300 font-medium">{findSubtopicTitle(tId)}</span>
+                          <button
+                            onClick={() => handleToggleSubtopic(tId, false, selectedCalendarDate)}
+                            className="text-stone-400 hover:text-rose-500 p-0.5"
+                            title="Remove"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
         )}
 
         {/* 4. APPLICATIONS KANBAN */}
         {activeTab === 'applications' && (
           <div className="space-y-6">
-            <div>
-              <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">Job Applications Pipeline</h3>
-              <p className="text-xs text-stone-500">Track applications across rounds and sync stage changes to your calendar.</p>
+            <div className="bg-white dark:bg-[#121824] p-5 rounded-2xl border border-stone-200 dark:border-stone-800/80 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <div className="flex items-center space-x-2">
+                  <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">Job Applications Pipeline ({applications.length})</h3>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-semibold">
+                    Auto-Saved &amp; Synced with Calendar
+                  </span>
+                </div>
+                <p className="text-xs text-stone-500 mt-0.5">
+                  Add companies you applied to, log the application date, and track every stage transition date automatically on your Progress Calendar.
+                </p>
+              </div>
+
+              <button
+                onClick={() => {
+                  setNewAppCompany('');
+                  setNewAppRole('Software Engineer');
+                  setNewAppStage('Applied');
+                  setNewAppDateApplied(workingDate || getTodayDateString());
+                  setNewAppReferral('');
+                  setNewAppUrl('');
+                  setNewAppNotes('');
+                  setModalAddApplicationOpen(true);
+                }}
+                className="px-4 py-2 bg-stone-900 hover:bg-stone-800 text-white dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-sm self-start sm:self-auto transition"
+              >
+                <Plus className="w-4 h-4" />
+                <span>+ Add Applied Company</span>
+              </button>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-3">
               {KANBAN_STAGES.map(stage => {
                 const stageApps = applications.filter(a => a.stage === stage.id);
                 return (
-                  <div key={stage.id} className="bg-white dark:bg-[#121824] rounded-2xl border border-stone-200 dark:border-stone-800/80 p-3 flex flex-col min-h-[420px]">
+                  <div key={stage.id} className="bg-white dark:bg-[#121824] rounded-2xl border border-stone-200 dark:border-stone-800/80 p-3 flex flex-col min-h-[440px]">
                     <div className="flex items-center justify-between pb-2 mb-2 border-b border-stone-100 dark:border-stone-800">
                       <div className="flex items-center space-x-1.5">
                         <span>{stage.icon}</span>
@@ -4567,27 +4806,98 @@ export default function App() {
                       <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-stone-100 dark:bg-stone-800 text-stone-500">{stageApps.length}</span>
                     </div>
 
-                    <div className="space-y-2 flex-1">
-                      {stageApps.map(app => (
-                        <div key={app.id} className="p-3 bg-stone-50 dark:bg-stone-900/60 rounded-xl border border-stone-200 dark:border-stone-800 space-y-2 text-xs">
-                          <div className="flex items-start justify-between">
-                            <span className="font-bold text-stone-900 dark:text-stone-100">{app.company}</span>
-                            <button onClick={() => handleDeleteApplication(app.id)} className="text-stone-400 hover:text-rose-500 p-0.5">
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                    <div className="space-y-2.5 flex-1">
+                      {stageApps.map(app => {
+                        const historyList = app.history && app.history.length > 0
+                          ? app.history
+                          : [{ stage: app.stage, date: app.dateApplied, note: '' }];
+                        const latestEntry = historyList[historyList.length - 1];
+                        const isHistoryExpanded = Boolean(expandedAppHistoryIds[app.id]);
+
+                        return (
+                          <div key={app.id} className="p-3 bg-stone-50 dark:bg-stone-900/60 rounded-xl border border-stone-200 dark:border-stone-800 space-y-2 text-xs shadow-sm">
+                            <div className="flex items-start justify-between gap-1">
+                              <div className="min-w-0">
+                                <span className="font-bold text-stone-900 dark:text-stone-100 block truncate">{app.company}</span>
+                                <p className="text-stone-600 dark:text-stone-400 text-[11px] line-clamp-1">{app.role}</p>
+                              </div>
+                              <div className="flex items-center space-x-1 shrink-0">
+                                {app.url && (
+                                  <a
+                                    href={app.url.startsWith('http') ? app.url : `https://${app.url}`}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-stone-400 hover:text-indigo-500 p-0.5"
+                                    title="Open Job Link"
+                                  >
+                                    <ExternalLink className="w-3.5 h-3.5" />
+                                  </a>
+                                )}
+                                <button
+                                  onClick={() => handleDeleteApplication(app.id)}
+                                  className="text-stone-400 hover:text-rose-500 p-0.5"
+                                  title="Delete Application"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Applied Date & Latest Stage Change Date Badges */}
+                            <div className="space-y-1 text-[10px] font-mono bg-white dark:bg-stone-950/80 p-2 rounded-lg border border-stone-200/80 dark:border-stone-800">
+                              <div className="flex items-center justify-between text-stone-500">
+                                <span>Applied:</span>
+                                <span className="font-semibold text-stone-800 dark:text-stone-200">{formatPrettyDate(app.dateApplied)}</span>
+                              </div>
+                              {latestEntry && latestEntry.date && (
+                                <div className="flex items-center justify-between text-purple-600 dark:text-purple-400">
+                                  <span>Stage Date:</span>
+                                  <span className="font-semibold">{formatPrettyDate(latestEntry.date)}</span>
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Stage Selector (Triggers Date & Note Modal) */}
+                            <select
+                              value={app.stage}
+                              onChange={(e) => openStageTransitionModal(app, e.target.value)}
+                              className="w-full bg-white dark:bg-stone-950 border border-stone-200 dark:border-stone-700 rounded-lg p-1.5 text-[11px] font-medium"
+                            >
+                              {KANBAN_STAGES.map(s => (
+                                <option key={s.id} value={s.id}>{s.label}</option>
+                              ))}
+                            </select>
+
+                            {/* Expandable Stage Transition History Log */}
+                            <div className="pt-1 border-t border-stone-200/70 dark:border-stone-800">
+                              <button
+                                onClick={() => setExpandedAppHistoryIds(prev => ({ ...prev, [app.id]: !prev[app.id] }))}
+                                className="w-full flex items-center justify-between text-[10px] font-mono text-stone-500 hover:text-stone-800 dark:hover:text-stone-200"
+                              >
+                                <span className="flex items-center gap-1">
+                                  <GitCommit className="w-3 h-3 text-purple-500" />
+                                  <span>Timeline ({historyList.length})</span>
+                                </span>
+                                <span>{isHistoryExpanded ? 'Hide ▲' : 'View ▼'}</span>
+                              </button>
+
+                              {isHistoryExpanded && (
+                                <div className="mt-2 space-y-1.5 pl-2 border-l-2 border-purple-500/40 text-[10px] font-mono">
+                                  {historyList.map((h, hIdx) => (
+                                    <div key={hIdx} className="space-y-0.5">
+                                      <div className="flex items-center justify-between">
+                                        <span className="font-bold text-stone-800 dark:text-stone-200">{h.stage}</span>
+                                        <span className="text-stone-400">{h.date}</span>
+                                      </div>
+                                      {h.note && <p className="text-stone-500 font-sans leading-tight">{h.note}</p>}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
                           </div>
-                          <p className="text-stone-600 dark:text-stone-400 line-clamp-1">{app.role}</p>
-                          <select
-                            value={app.stage}
-                            onChange={(e) => openStageTransitionModal(app, e.target.value)}
-                            className="w-full bg-white dark:bg-stone-950 border border-stone-200 dark:border-stone-700 rounded-lg p-1 text-[11px]"
-                          >
-                            {KANBAN_STAGES.map(s => (
-                              <option key={s.id} value={s.id}>{s.label}</option>
-                            ))}
-                          </select>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 );
@@ -7157,58 +7467,247 @@ export default function App() {
       {modalStageTransitionApp && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white dark:bg-[#121824] border border-stone-200 dark:border-stone-800 w-full max-w-md rounded-2xl p-6 space-y-4 shadow-xl text-xs">
-            <h3 className="font-bold text-sm">Log Stage Transfer &amp; Date</h3>
-            <select
-              value={stageTransitionTarget}
-              onChange={(e) => setStageTransitionTarget(e.target.value)}
-              className="w-full bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl p-2"
-            >
-              {KANBAN_STAGES.map(s => (
-                <option key={s.id} value={s.id}>{s.label}</option>
-              ))}
-            </select>
-            <input
-              type="date"
-              value={stageTransitionDate}
-              onChange={(e) => setStageTransitionDate(e.target.value)}
-              className="w-full bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl p-2 font-mono"
-            />
-            <div className="flex justify-end space-x-2">
+            <div className="flex items-center justify-between border-b border-stone-100 dark:border-stone-800 pb-3">
+              <h3 className="font-bold text-sm text-stone-900 dark:text-stone-100 flex items-center gap-1.5">
+                <GitCommit className="w-4 h-4 text-purple-500" />
+                <span>Log Stage Transfer &amp; Date</span>
+              </h3>
+              <button onClick={() => setModalStageTransitionApp(null)} className="text-stone-400 hover:text-stone-600">✕</button>
+            </div>
+
+            <div>
+              <span className="text-stone-400 text-[11px]">Company &amp; Role:</span>
+              <p className="font-bold text-stone-900 dark:text-stone-100 mt-0.5">{modalStageTransitionApp.company} &bull; {modalStageTransitionApp.role}</p>
+            </div>
+
+            <div>
+              <label className="block text-stone-500 font-medium mb-1">New Stage *</label>
+              <select
+                value={stageTransitionTarget}
+                onChange={(e) => setStageTransitionTarget(e.target.value)}
+                className="w-full bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl p-2.5"
+              >
+                {KANBAN_STAGES.map(s => (
+                  <option key={s.id} value={s.id}>{s.label}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-stone-500 font-medium mb-1">Stage Changed Date (Syncs to Calendar) *</label>
+              <input
+                type="date"
+                value={stageTransitionDate}
+                onChange={(e) => setStageTransitionDate(e.target.value)}
+                className="w-full bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl p-2.5 font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="block text-stone-500 font-medium mb-1">Interview / Stage Notes (Optional)</label>
+              <textarea
+                rows={2}
+                value={stageTransitionNote}
+                onChange={(e) => setStageTransitionNote(e.target.value)}
+                placeholder="e.g. Cleared DSA round (Graphs & DP); System Design scheduled next..."
+                className="w-full bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl p-2.5"
+              />
+            </div>
+
+            <div className="flex justify-end space-x-2 pt-2 border-t border-stone-100 dark:border-stone-800">
               <button onClick={() => setModalStageTransitionApp(null)} className="px-3.5 py-2 text-stone-500">Cancel</button>
-              <button onClick={confirmStageTransition} className="px-4 py-2 bg-stone-900 text-white rounded-xl font-medium">Confirm</button>
+              <button onClick={confirmStageTransition} className="px-4 py-2 bg-stone-900 hover:bg-stone-800 text-white dark:bg-stone-100 dark:text-stone-900 rounded-xl font-semibold">
+                Save &amp; Sync to Calendar
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* Modal: Reschedule / Remove Subtopic */}
+      {/* Modal: Add Applied Company Directly in Kanban */}
+      {modalAddApplicationOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#121824] border border-stone-200 dark:border-stone-800 w-full max-w-lg rounded-2xl p-6 space-y-4 shadow-xl text-xs max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-stone-100 dark:border-stone-800 pb-3">
+              <h3 className="font-bold text-sm text-stone-900 dark:text-stone-100 flex items-center gap-2">
+                <KanbanIcon className="w-4 h-4 text-purple-500" />
+                <span>Add Applied Company to Pipeline</span>
+              </h3>
+              <button onClick={() => setModalAddApplicationOpen(false)} className="text-stone-400 hover:text-stone-600">✕</button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-stone-500 font-medium mb-1">Company Name *</label>
+                <input
+                  type="text"
+                  value={newAppCompany}
+                  onChange={(e) => setNewAppCompany(e.target.value)}
+                  placeholder="e.g. Razorpay, PhonePe, Uber, Amazon"
+                  className="w-full bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl p-2.5"
+                  autoFocus
+                />
+              </div>
+
+              <div>
+                <label className="block text-stone-500 font-medium mb-1">Role Title *</label>
+                <input
+                  type="text"
+                  value={newAppRole}
+                  onChange={(e) => setNewAppRole(e.target.value)}
+                  placeholder="e.g. SDE II - Backend (Java / Spring)"
+                  className="w-full bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl p-2.5"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-stone-500 font-medium mb-1">Date Applied *</label>
+                <input
+                  type="date"
+                  value={newAppDateApplied}
+                  onChange={(e) => setNewAppDateApplied(e.target.value)}
+                  className="w-full bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl p-2.5 font-mono"
+                />
+              </div>
+
+              <div>
+                <label className="block text-stone-500 font-medium mb-1">Initial Stage *</label>
+                <select
+                  value={newAppStage}
+                  onChange={(e) => setNewAppStage(e.target.value)}
+                  className="w-full bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl p-2.5"
+                >
+                  {KANBAN_STAGES.map(s => (
+                    <option key={s.id} value={s.id}>{s.label}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-stone-500 font-medium mb-1">Referral / Source (Optional)</label>
+                <input
+                  type="text"
+                  value={newAppReferral}
+                  onChange={(e) => setNewAppReferral(e.target.value)}
+                  placeholder="e.g. LinkedIn Referral, Careers Portal"
+                  className="w-full bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl p-2.5"
+                />
+              </div>
+
+              <div>
+                <label className="block text-stone-500 font-medium mb-1">Job Link URL (Optional)</label>
+                <input
+                  type="url"
+                  value={newAppUrl}
+                  onChange={(e) => setNewAppUrl(e.target.value)}
+                  placeholder="https://..."
+                  className="w-full bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl p-2.5 font-mono"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-stone-500 font-medium mb-1">Notes / Role Details (Optional)</label>
+              <textarea
+                rows={3}
+                value={newAppNotes}
+                onChange={(e) => setNewAppNotes(e.target.value)}
+                placeholder="Tech stack, recruiter contact, resume version used..."
+                className="w-full bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl p-2.5"
+              />
+            </div>
+
+            <div className="flex justify-end space-x-2 pt-2 border-t border-stone-100 dark:border-stone-800">
+              <button onClick={() => setModalAddApplicationOpen(false)} className="px-3.5 py-2 text-stone-500">Cancel</button>
+              <button
+                onClick={handleCreateDirectApplication}
+                className="px-4 py-2 bg-stone-900 hover:bg-stone-800 text-white dark:bg-stone-100 dark:text-stone-900 rounded-xl font-semibold"
+              >
+                Save Application &amp; Sync Calendar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Reschedule / Move Subtopic */}
       {rescheduleSubtopic && (
         <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-white dark:bg-[#121824] border border-stone-200 dark:border-stone-800 w-full max-w-md rounded-2xl p-6 space-y-4 shadow-xl text-xs">
-            <h3 className="font-bold text-sm">Reschedule / Remove Subtopic</h3>
-            <p className="font-semibold">{rescheduleSubtopic.title}</p>
-            <input
-              type="date"
-              value={rescheduleTargetDate}
-              onChange={(e) => setRescheduleTargetDate(e.target.value)}
-              className="w-full bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl p-2.5 font-mono"
-            />
-            <div className="flex items-center justify-between pt-2">
-              <button
-                onClick={() => handleRemoveSubtopicFromDay(rescheduleSubtopic.id)}
-                className="px-3 py-2 text-rose-600 font-semibold"
-              >
-                Remove from Day Plan
-              </button>
-              <div className="flex space-x-2">
-                <button onClick={() => setRescheduleSubtopic(null)} className="px-3 py-2 text-stone-500">Cancel</button>
+            <div className="flex items-center justify-between border-b border-stone-100 dark:border-stone-800 pb-3">
+              <h3 className="font-bold text-sm text-stone-900 dark:text-stone-100 flex items-center gap-1.5">
+                <Clock className="w-4 h-4 text-emerald-500" />
+                <span>Reschedule / Move Subtopic</span>
+              </h3>
+              <button onClick={() => setRescheduleSubtopic(null)} className="text-stone-400 hover:text-stone-600">✕</button>
+            </div>
+
+            <div>
+              <span className="text-stone-400 block text-[11px]">Topic to move:</span>
+              <p className="font-bold text-stone-800 dark:text-stone-200 text-xs mt-0.5">{rescheduleSubtopic.title}</p>
+              <span className="text-[11px] font-mono text-stone-500 block mt-1">
+                Currently planned for: {formatPrettyDate(rescheduleSubtopic.currentDate)}
+              </span>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-[11px] text-stone-500 font-medium">Quick Shortcuts:</span>
+              <div className="grid grid-cols-3 gap-2">
                 <button
-                  onClick={() => handleRescheduleSubtopic(rescheduleSubtopic.id, rescheduleSubtopic.currentDate, rescheduleTargetDate)}
-                  className="px-4 py-2 bg-stone-900 text-white rounded-xl font-medium"
+                  onClick={() => setRescheduleTargetDate(getTodayDateString())}
+                  className={`p-2 rounded-lg border text-center font-medium transition ${
+                    rescheduleTargetDate === getTodayDateString()
+                      ? 'bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-900'
+                      : 'bg-stone-50 dark:bg-stone-900 border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
+                  }`}
                 >
-                  Move Date
+                  Today
+                </button>
+                <button
+                  onClick={() => setRescheduleTargetDate(getOffsetDateString(1))}
+                  className={`p-2 rounded-lg border text-center font-medium transition ${
+                    rescheduleTargetDate === getOffsetDateString(1)
+                      ? 'bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-900'
+                      : 'bg-stone-50 dark:bg-stone-900 border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
+                  }`}
+                >
+                  Tomorrow
+                </button>
+                <button
+                  onClick={() => setRescheduleTargetDate(getOffsetDateString(2))}
+                  className={`p-2 rounded-lg border text-center font-medium transition ${
+                    rescheduleTargetDate === getOffsetDateString(2)
+                      ? 'bg-stone-900 text-white dark:bg-stone-100 dark:text-stone-900'
+                      : 'bg-stone-50 dark:bg-stone-900 border-stone-200 dark:border-stone-800 text-stone-700 dark:text-stone-300'
+                  }`}
+                >
+                  In 2 Days
                 </button>
               </div>
+            </div>
+
+            <div>
+              <label className="block text-stone-500 mb-1">Or choose custom target date:</label>
+              <input
+                type="date"
+                value={rescheduleTargetDate}
+                onChange={(e) => setRescheduleTargetDate(e.target.value)}
+                className="w-full bg-stone-50 dark:bg-stone-900 border border-stone-200 dark:border-stone-700 rounded-xl p-2.5 font-mono text-xs focus:outline-none focus:border-stone-900 dark:focus:border-stone-400"
+              />
+            </div>
+
+            <div className="flex justify-end space-x-2 pt-2 border-t border-stone-100 dark:border-stone-800">
+              <button onClick={() => setRescheduleSubtopic(null)} className="px-3.5 py-2 text-stone-500">Cancel</button>
+              <button
+                onClick={() => handleRescheduleSubtopic(rescheduleSubtopic.id, rescheduleSubtopic.currentDate, rescheduleTargetDate)}
+                className="px-4 py-2 bg-stone-900 hover:bg-stone-800 text-white dark:bg-stone-100 dark:hover:bg-white dark:text-stone-900 rounded-xl font-medium"
+              >
+                Move to {formatPrettyDate(rescheduleTargetDate)}
+              </button>
             </div>
           </div>
         </div>
@@ -7216,8 +7715,8 @@ export default function App() {
 
       {/* Floating Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-stone-900/95 dark:bg-stone-100/95 text-white dark:text-stone-900 shadow-xl text-xs font-medium">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+        <div className="fixed bottom-6 right-6 z-50 flex items-center space-x-2 px-4 py-2.5 rounded-xl bg-stone-900/95 dark:bg-stone-100/95 text-white dark:text-stone-900 shadow-xl border border-stone-700/50 dark:border-stone-300 text-xs font-medium">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 dark:text-emerald-600 shrink-0" />
           <span>{toastMessage}</span>
         </div>
       )}
